@@ -1,0 +1,11 @@
+/build/
+/test-output/
+/config/*.conf
+/config/*.conf.*
+!/config/*.conf.example
+/.dual-token-stage.*/
+/.source-backups/
+/*-backup-*/
+__pycache__/
+*.py[cod]
+*.log

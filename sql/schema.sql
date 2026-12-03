@@ -1,0 +1,98 @@
+CREATE DATABASE IF NOT EXISTS shortvideo CHARACTER SET utf8mb4;
+USE shortvideo;
+CREATE TABLE IF NOT EXISTS users (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+  salt CHAR(32) CHARACTER SET ascii NOT NULL,
+  password_hash CHAR(64) CHARACTER SET ascii NOT NULL,
+  iterations INT UNSIGNED NOT NULL,
+  quota_bytes BIGINT UNSIGNED NOT NULL,
+  reserved_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS videos (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  original_name VARCHAR(255) NOT NULL,
+  upload_bytes BIGINT UNSIGNED NOT NULL,
+  chunk_size BIGINT UNSIGNED NOT NULL DEFAULT 8388608,
+  expected_sha256 CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
+  content_sha256 CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
+  upload_mode ENUM('whole','chunks') NOT NULL DEFAULT 'whole',
+  create_key VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  original_key VARCHAR(255) NOT NULL DEFAULT '',
+  state ENUM('UPLOADING','QUEUED','PROCESSING','READY','FAILED','CANCELLED') NOT NULL,
+  manifest_key VARCHAR(255) NOT NULL DEFAULT '',
+  visibility ENUM('PRIVATE','PUBLIC') NOT NULL DEFAULT 'PUBLIC',
+  duration DOUBLE NOT NULL DEFAULT 0,
+  width INT NOT NULL DEFAULT 0,
+  height INT NOT NULL DEFAULT 0,
+  error_text VARCHAR(1000) NOT NULL DEFAULT '',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY upload_create_idx(user_id,create_key),
+  INDEX reuse_original_idx(user_id,content_sha256,upload_bytes),
+  INDEX upload_expiry_idx(upload_mode,state,updated_at),
+  INDEX public_video_idx(visibility,state,created_at,id),
+  FOREIGN KEY(user_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS upload_parts (
+  video_id BIGINT UNSIGNED NOT NULL,
+  part_number BIGINT UNSIGNED NOT NULL,
+  bytes BIGINT UNSIGNED NOT NULL,
+  sha256 CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY(video_id, part_number),
+  FOREIGN KEY(video_id) REFERENCES videos(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS jobs (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  video_id BIGINT UNSIGNED NOT NULL UNIQUE,
+  state ENUM('QUEUED','RUNNING','DONE','FAILED') NOT NULL,
+  attempt INT UNSIGNED NOT NULL DEFAULT 0,
+  error_text VARCHAR(1000) NOT NULL DEFAULT '',
+  available_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX claim_idx(state,available_at,id),
+  FOREIGN KEY(video_id) REFERENCES videos(id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  expires_at DATETIME NOT NULL,
+  INDEX expiry_idx(expires_at),
+  FOREIGN KEY(user_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS session_tokens (
+  session_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+  access_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+  refresh_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+  access_expires_at DATETIME NOT NULL,
+  FOREIGN KEY(session_hash) REFERENCES sessions(token_hash) ON DELETE CASCADE
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS playback_grants (
+  token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+  session_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  video_id BIGINT UNSIGNED NOT NULL,
+  expires_at DATETIME NOT NULL,
+  INDEX expiry_idx(expires_at),
+  FOREIGN KEY(session_hash) REFERENCES sessions(token_hash) ON DELETE CASCADE,
+  FOREIGN KEY(video_id) REFERENCES videos(id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS video_likes (
+  user_id BIGINT UNSIGNED NOT NULL,
+  video_id BIGINT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(user_id, video_id),
+  INDEX video_likes_video_idx(video_id),
+  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY(video_id) REFERENCES videos(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS video_favorites (
+  user_id BIGINT UNSIGNED NOT NULL,
+  video_id BIGINT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(user_id, video_id),
+  INDEX video_favorites_video_idx(video_id, created_at),
+  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY(video_id) REFERENCES videos(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
